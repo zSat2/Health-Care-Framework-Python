@@ -1,0 +1,54 @@
+<!-- admin_dashboard.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 30px;
+            background-color: #f4f6f9;
+        }
+
+        h1 {
+            color: #2c3e50;
+        }
+
+        .section {
+            background: white;
+            padding: 20px;
+            margin-top: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+
+        .section h2 {
+            color: #34495e;
+        }
+
+        .logout {
+            float: right;
+        }
+
+        a {
+            text-decoration: none;
+            color: #2c3e50;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <h1>Admin Dashboard</h1>
+    <div class="logout"><a href="/logout">Logout</a></div>
+
+    <div class="section">
+        <h2>Welcome, Admin!</h2>
+        <p>From here you can monitor data, view anomalies, and check TLS/MQTT security info from the main dashboard.</p>
+        <p>Visit: <a href="/">Live Dashboard</a> | <a href="/history">History</a> | <a href="/anomalies">Anomaly Log</a></p>
+    </div>
+</body>
+</html>

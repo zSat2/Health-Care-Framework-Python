@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Healthcare Monitoring Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 0;
+        }
+
+        header {
+            background-color: #2c3e50;
+            color: white;
+            padding: 20px;
+            position: relative;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 24px;
+        }
+
+        .nav-links {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+        }
+
+        .nav-links a {
+            color: white;
+            margin-left: 20px;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .metrics {
+            display: flex;
+            justify-content: space-around;
+            padding: 20px;
+            flex-wrap: wrap;
+        }
+
+        .metric-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            width: 22%;
+            min-width: 200px;
+            margin: 10px;
+            text-align: center;
+        }
+
+        .metric-title {
+            font-size: 14px;
+            color: #888;
+        }
+
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+
+        .highlight {
+            color: red;
+        }
+
+        #chart-container {
+            padding: 20px;
+        }
+
+        .button-bar {
+            text-align: center;
+            margin: 20px;
+        }
+
+        .button-bar button {
+            margin: 0 10px;
+            padding: 10px 20px;
+            background-color: #2c3e50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .security-section, .status-section {
+            padding: 20px;
+            background: #fff;
+            margin: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+
+        .section-title {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        .section-subtitle {
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        .security-section pre, .status-section pre {
+            background: #eee;
+            padding: 10px;
+            overflow-x: auto;
+        }
+
+        #history-table {
+            width: 90%;
+            margin: 20px auto;
+            border-collapse: collapse;
+        }
+
+        #history-table th, #history-table td {
+            padding: 10px;
+            border: 1px solid #ccc;
+        }
+
+        #history-table th {
+            background-color: #2c3e50;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Healthcare Monitoring Dashboard</h1>
+        <div class="nav-links">
+            <a href="/admin">Admin</a>
+            <a href="/history">History</a>
+            <a href="/anomalies">Anomalies</a>
+        </div>
+    </header>
+
+    <div class="metrics">
+        <div class="metric-card">
+            <div class="metric-title">Heart Rate</div>
+            <div id="heartRate" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-title">Temperature (°C)</div>
+            <div id="temperature" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-title">SpO2 (%)</div>
+            <div id="spo2" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-title">Fall Detected</div>
+            <div id="fallDetected" class="metric-value">--</div>
+        </div>
+    </div>
+
+    <div id="chart-container">
+        <canvas id="sensorChart" height="80"></canvas>
+    </div>
+
+    <div class="button-bar">
+        <button onclick="downloadCSV()">Download CSV</button>
+        <button onclick="downloadPDF()">Download PDF</button>
+    </div>
+
+    <div class="status-section">
+        <div class="section-title">System Status</div>
+        <p>Flask Server Uptime: <strong id="flaskUptime">--</strong></p>
+        <p>MQTT Broker Uptime: <strong id="mqttUptime">--</strong></p>
+        <p>Connected Sensors: <strong id="sensorStatus">--</strong></p>
+        <p>Last Message Received: <strong id="lastMessage">--</strong></p>
+        <p>JWT Auth Enabled: <strong id="jwtStatus">{{ jwt_status }}</strong></p>
+        <p>IP Whitelisting: <strong id="ipWhitelistStatus">{{ ip_whitelist_status }}</strong></p>
+    </div>
+
+    <div class="security-section">
+        <div class="section-title">Security Framework</div>
+        <div class="section-subtitle">MQTT Auth:</div>
+        <p>Username: <strong>{{ username }}</strong></p>
+
+        <div class="section-subtitle">TLS Certificates:</div>
+        <pre>
+CA: {{ tls_files.ca }}
+Client Cert: {{ tls_files.cert }}
+Client Key: {{ tls_files.key }}
+        </pre>
+
+        <div class="section-subtitle">Latest Encrypted Payload:</div>
+        <pre id="encryptedPayload">{{ raw_encrypted or "No data yet" }}</pre>
+    </div>
+
+    <table id="history-table">
+        <thead>
+            <tr>
+                <th>Timestamp</th>
+                <th>Heart Rate</th>
+                <th>Temp (°C)</th>
+                <th>SpO2 (%)</th>
+                <th>Fall</th>
+            </tr>
+        </thead>
+        <tbody id="recentReadings"></tbody>
+    </table>
+
+    <script>
+        let chart;
+        const labels = [];
+        const heartRateData = [];
+        const temperatureData = [];
+        const spo2Data = [];
+
+        function calcMovingAvg(data, range = 5) {
+            if (data.length < range) return null;
+            const sum = data.slice(-range).reduce((a, b) => a + b, 0);
+            return (sum / range).toFixed(2);
+        }
+
+        function updateChart(timestamp, hr, temp, spo2) {
+            if (labels.length > 30) {
+                labels.shift();
+                heartRateData.shift();
+                temperatureData.shift();
+                spo2Data.shift();
+            }
+            labels.push(timestamp);
+            heartRateData.push(hr);
+            temperatureData.push(temp);
+            spo2Data.push(spo2);
+            chart.update();
+        }
+
+        function downloadCSV() {
+            let csv = "Timestamp,Heart Rate,Temperature,SpO2,Fall\n";
+            document.querySelectorAll("#history-table tbody tr").forEach(row => {
+                const cols = [...row.children].map(td => td.textContent).join(",");
+                csv += cols + "\n";
+            });
+            const blob = new Blob([csv], { type: "text/csv" });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "readings.csv";
+            link.click();
+        }
+
+        function downloadPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            doc.text("Sensor Readings", 10, 10);
+            let y = 20;
+            document.querySelectorAll("#history-table tbody tr").forEach(row => {
+                const cols = [...row.children].map(td => td.textContent).join(" | ");
+                doc.text(cols, 10, y);
+                y += 10;
+            });
+            doc.save("readings.pdf");
+        }
+
+        function sendNotification(message) {
+            if (Notification.permission === "granted") {
+                new Notification("Anomaly Detected", { body: message });
+            }
+        }
+
+        async function fetchData() {
+            const res = await fetch('/data');
+            const data = await res.json();
+
+            document.getElementById('heartRate').textContent = data.heart_rate;
+            document.getElementById('temperature').textContent = data.temperature;
+            document.getElementById('spo2').textContent = data.spo2;
+            document.getElementById('fallDetected').textContent = data.fall_detected ? "Yes" : "No";
+            document.getElementById('fallDetected').className = data.fall_detected ? "metric-value highlight" : "metric-value";
+
+            const timestamp = new Date().toLocaleTimeString();
+            updateChart(timestamp, data.heart_rate, data.temperature, data.spo2);
+
+            const movingHR = calcMovingAvg(heartRateData);
+            const movingTemp = calcMovingAvg(temperatureData);
+
+            if (movingHR && (movingHR < 50 || movingHR > 120)) {
+                document.getElementById('heartRate').classList.add("highlight");
+                sendNotification(`Abnormal Heart Rate: ${movingHR}`);
+            } else {
+                document.getElementById('heartRate').classList.remove("highlight");
+            }
+
+            if (movingTemp && (movingTemp < 35 || movingTemp > 38)) {
+                document.getElementById('temperature').classList.add("highlight");
+                sendNotification(`Abnormal Temperature: ${movingTemp}°C`);
+            } else {
+                document.getElementById('temperature').classList.remove("highlight");
+            }
+
+            if (data.fall_detected) {
+                sendNotification("Fall detected!");
+            }
+
+            const row = `<tr>\n                <td>${timestamp}</td>\n                <td>${data.heart_rate}</td>\n                <td>${data.temperature}</td>\n                <td>${data.spo2}</td>\n                <td>${data.fall_detected ? "Yes" : "No"}</td>\n            </tr>`;
+            const tableBody = document.getElementById('recentReadings');
+            tableBody.insertAdjacentHTML('afterbegin', row);
+            if (tableBody.rows.length > 20) tableBody.deleteRow(-1);
+
+            document.getElementById("encryptedPayload").textContent = data.raw_encrypted || "No data";
+            document.getElementById("flaskUptime").textContent = data.flask_uptime;
+            document.getElementById("mqttUptime").textContent = data.mqtt_uptime;
+            document.getElementById("sensorStatus").textContent = data.sensor_count;
+            document.getElementById("lastMessage").textContent = data.last_message_time;
+            document.getElementById("jwtStatus").textContent = data.jwt_status;
+            document.getElementById("ipWhitelistStatus").textContent = data.ip_whitelist_status;
+        }
+
+        window.onload = () => {
+            if (Notification.permission !== "granted") {
+                Notification.requestPermission();
+            }
+
+            const ctx = document.getElementById('sensorChart').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Heart Rate', borderColor: 'red', data: heartRateData },
+                        { label: 'Temperature', borderColor: 'orange', data: temperatureData },
+                        { label: 'SpO2', borderColor: 'green', data: spo2Data }
+                    ]
+                },
+                options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true } } }
+            });
+
+            setInterval(fetchData, 3000);
+        };
+    </script>
+</body>
+</html>
